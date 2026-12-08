@@ -14,7 +14,7 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.types import BotCommand, KeyboardButton, Message, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
-from employee_registry import TG_EMPLOYEE, operator_display_name
+from employee_registry import TG_EMPLOYEE, is_registered_team_member, operator_display_name
 from hub_summary import daily_summary, fmt_clock
 from persist_data import bootstrap_persistence, persistence_status_line, resolve_db_path
 from storage import (
@@ -70,11 +70,17 @@ if not BOT_TOKEN:
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("martekovka-bot")
 
-BTN_START = "Boshlash"
-BTN_FINISH = "Tugatish"
-BTN_DONE = "Yakunlash"
-BTN_TODAY = "Bugun"
-BTN_CANCEL = "Bekor"
+BTN_START = "Начать"
+BTN_FINISH = "Завершить работу"
+BTN_DONE = "Завершить"
+BTN_TODAY = "Сегодня"
+BTN_CANCEL = "Отмена"
+# Старые тексты кнопок (алиасы)
+BTN_START_ALIASES = {BTN_START, "Boshlash"}
+BTN_FINISH_ALIASES = {BTN_FINISH, "Tugatish"}
+BTN_DONE_ALIASES = {BTN_DONE, "Yakunlash"}
+BTN_TODAY_ALIASES = {BTN_TODAY, "Bugun"}
+BTN_CANCEL_ALIASES = {BTN_CANCEL, "Bekor"}
 
 rt = Router()
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -98,7 +104,7 @@ def is_admin(uid: int) -> bool:
 
 
 def is_worker(uid: int) -> bool:
-    return int(uid) in TG_EMPLOYEE
+    return is_registered_team_member(uid)
 
 
 def can_use_bot(uid: int) -> bool:
@@ -119,7 +125,7 @@ def main_kb() -> ReplyKeyboardMarkup:
         resize_keyboard=True,
         is_persistent=True,
         one_time_keyboard=False,
-        input_field_placeholder="Tugmani bosing...",
+        input_field_placeholder="Нажмите кнопку...",
     )
 
 
@@ -132,7 +138,7 @@ def active_kb() -> ReplyKeyboardMarkup:
         resize_keyboard=True,
         is_persistent=True,
         one_time_keyboard=False,
-        input_field_placeholder="Ish vaqti ketmoqda...",
+        input_field_placeholder="Идёт рабочее время...",
     )
 
 
@@ -142,7 +148,7 @@ def qty_kb() -> ReplyKeyboardMarkup:
         resize_keyboard=True,
         is_persistent=True,
         one_time_keyboard=False,
-        input_field_placeholder="Pozitsiya sonini yozing...",
+        input_field_placeholder="Введите число позиций...",
     )
 
 
@@ -155,7 +161,7 @@ def photo_kb() -> ReplyKeyboardMarkup:
         resize_keyboard=True,
         is_persistent=True,
         one_time_keyboard=False,
-        input_field_placeholder="Rasm yuboring...",
+        input_field_placeholder="Отправьте фото...",
     )
 
 
@@ -176,8 +182,8 @@ async def deny_if_not_allowed(m: Message) -> bool:
     if can_use_bot(uid):
         return False
     await m.answer(
-        "❌ Bu bot faqat ruxsat berilgan xodimlar uchun.\n"
-        f"Sizning Telegram ID: <code>{uid}</code>",
+        "❌ Этот бот только для разрешённых сотрудников.\n"
+        f"Ваш Telegram ID: <code>{uid}</code>",
         reply_markup=ReplyKeyboardRemove(),
     )
     return True
@@ -212,28 +218,28 @@ def _status_text(ws) -> str:
     work = live_work_seconds(ws)
     norm = ws.poz * NORM_SEC_PER_POZ if ws.poz else 0
     labels = {
-        "active": "▶️ ishlayapti",
-        "awaiting_qty": "🔢 pozitsiya kutilmoqda",
-        "awaiting_photos": "📷 rasm kutilmoqda",
+        "active": "▶️ работает",
+        "awaiting_qty": "🔢 ожидается число позиций",
+        "awaiting_photos": "📷 ожидается фото",
     }
     lines = [
-        "<b>Markirovka</b>",
-        f"Holat: {labels.get(ws.status, ws.status)}",
-        f"Ish vaqti: <b>{fmt_clock(work)}</b>",
-        f"Norm: <b>{NORM_SEC_PER_POZ} sek/poz</b>",
+        "<b>Маркировка</b>",
+        f"Статус: {labels.get(ws.status, ws.status)}",
+        f"Рабочее время: <b>{fmt_clock(work)}</b>",
+        f"Норма: <b>{NORM_SEC_PER_POZ} сек/поз.</b>",
     ]
     if ws.poz:
-        lines.append(f"Pozitsiya: <b>{ws.poz}</b>")
-        lines.append(f"Norm vaqt: <b>{fmt_clock(norm)}</b>")
+        lines.append(f"Позиции: <b>{ws.poz}</b>")
+        lines.append(f"Нормативное время: <b>{fmt_clock(norm)}</b>")
     if ws.status == "awaiting_photos":
-        lines.append(f"Rasmlar: <b>{ws.photo_count}</b> ta")
+        lines.append(f"Фото: <b>{ws.photo_count}</b>")
     return "\n".join(lines)
 
 
 async def set_commands() -> None:
     cmds = [
-        BotCommand(command="start", description="Botni ochish"),
-        BotCommand(command="whoami", description="ID tekshirish"),
+        BotCommand(command="start", description="Открыть бота"),
+        BotCommand(command="whoami", description="Проверить ID"),
     ]
     try:
         await bot.set_my_commands(cmds)
@@ -248,7 +254,7 @@ async def cmd_start(m: Message) -> None:
     uid = m.from_user.id
     if not can_use_bot(uid):
         return await m.answer(
-            "❌ Siz ro'yxatda yo'qsiz.\n"
+            "❌ Вас нет в списке.\n"
             f"Telegram ID: <code>{uid}</code>",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -257,30 +263,30 @@ async def cmd_start(m: Message) -> None:
     if ws:
         if ws.status == "awaiting_qty":
             return await m.answer(
-                "🔢 Nechta pozitsiya (markirovka) qildingiz?\nFaqat raqam yuboring.",
+                "🔢 Сколько позиций (маркировка) вы сделали?\nОтправьте только число.",
                 reply_markup=qty_kb(),
             )
         if ws.status == "awaiting_photos":
             return await m.answer(
-                f"📷 Markirovka qilingan tovarlar <b>rasmini</b> yuboring.\n"
-                f"Hozir: <b>{ws.photo_count}</b> ta rasm.\n"
-                f"Tugatish uchun <b>{BTN_DONE}</b> bosing.",
+                f"📷 Отправьте <b>фото</b> промаркированных товаров.\n"
+                f"Сейчас: <b>{ws.photo_count}</b> фото.\n"
+                f"Чтобы закончить, нажмите <b>{BTN_DONE}</b>.",
                 reply_markup=photo_kb(),
             )
         return await m.answer(_status_text(ws), reply_markup=kb_for_session(ws))
 
     await m.answer(
-        f"Assalomu alaykum, <b>{user_display_name(uid)}</b>! 👋\n\n"
-        f"• <b>{BTN_START}</b> — ish vaqti (norm: {NORM_SEC_PER_POZ} sek/poz)\n"
-        f"• <b>{BTN_FINISH}</b> — pozitsiya + rasm\n"
-        f"• Norm ichida: 1 poz = 1 ball\n"
-        f"• Kechiksa: 20 poz = 1 ball\n\n"
-        "Natija yordamchi botda <b>Маркеровка</b> qatoriga tushadi.",
+        f"Здравствуйте, <b>{user_display_name(uid)}</b>! 👋\n\n"
+        f"• <b>{BTN_START}</b> — рабочее время (норма: {NORM_SEC_PER_POZ} сек/поз.)\n"
+        f"• <b>{BTN_FINISH}</b> — позиции + фото\n"
+        f"• В норме: 1 позиция = 1 балл\n"
+        f"• При опоздании: 20 позиций = 1 балл\n\n"
+        "Результат попадает в строку <b>Маркеровка</b> помощника.",
         reply_markup=main_kb(),
     )
 
 
-@rt.message(F.text == BTN_START)
+@rt.message(F.text.in_(BTN_START_ALIASES))
 async def on_start_work(m: Message) -> None:
     if await deny_if_not_allowed(m):
         return
@@ -290,51 +296,53 @@ async def on_start_work(m: Message) -> None:
 
     ws = start_session(DB_PATH, uid)
     push_session_start_background(tg_id=uid, user_name=user_display_name(uid))
-    await send_group(bot, GROUP_ID, group_started_message(name=user_display_name(uid)))
+    await send_group(
+        bot, GROUP_ID, group_started_message(name=user_display_name(uid), tg_id=uid)
+    )
     await m.answer(
-        "▶️ <b>Ish boshlandi!</b>\n\n" + _status_text(ws),
+        "▶️ <b>Работа начата!</b>\n\n" + _status_text(ws),
         reply_markup=active_kb(),
     )
 
 
-@rt.message(F.text == BTN_FINISH)
+@rt.message(F.text.in_(BTN_FINISH_ALIASES))
 async def on_finish(m: Message) -> None:
     if await deny_if_not_allowed(m):
         return
     uid = m.from_user.id
     ws = get_open_session(DB_PATH, uid)
     if not ws or ws.status != "active":
-        return await m.answer("⚠️ Faol sessiya yo'q.", reply_markup=main_kb())
+        return await m.answer("⚠️ Нет активной смены.", reply_markup=main_kb())
 
     ws = request_finish(DB_PATH, uid)
     if not ws:
-        return await m.answer("⚠️ Sessiya topilmadi.", reply_markup=main_kb())
+        return await m.answer("⚠️ Смена не найдена.", reply_markup=main_kb())
     push_session_end_background(tg_id=uid)
     await m.answer(
-        "🏁 <b>Tugatish</b>\n\n"
-        "Nechta pozitsiya markirovka qildingiz?\n"
-        "Faqat raqam yuboring (masalan: <code>108</code>).",
+        "🏁 <b>Завершение</b>\n\n"
+        "Сколько позиций вы промаркировали?\n"
+        "Отправьте только число (например: <code>108</code>).",
         reply_markup=qty_kb(),
     )
 
 
-@rt.message(F.text == BTN_DONE)
+@rt.message(F.text.in_(BTN_DONE_ALIASES))
 async def on_done_photos(m: Message) -> None:
     if await deny_if_not_allowed(m):
         return
     uid = m.from_user.id
     ws = get_open_session(DB_PATH, uid)
     if not ws or ws.status != "awaiting_photos":
-        return await m.answer("⚠️ Rasm bosqichi faol emas.", reply_markup=main_kb())
+        return await m.answer("⚠️ Этап фото не активен.", reply_markup=main_kb())
     if ws.photo_count < 1:
         return await m.answer(
-            "⚠️ Kamida 1 ta rasm yuboring, keyin Yakunlash bosing.",
+            "⚠️ Отправьте хотя бы 1 фото, затем нажмите «Завершить».",
             reply_markup=photo_kb(),
         )
 
     done = complete_session(DB_PATH, uid)
     if not done:
-        return await m.answer("⚠️ Sessiyani yakunlab bo'lmadi.", reply_markup=photo_kb())
+        return await m.answer("⚠️ Не удалось завершить смену.", reply_markup=photo_kb())
 
     pts = calc_points(done.poz, done.work_sec)
     hub_ok, hub_via = await sync_day_hub(uid)
@@ -366,35 +374,35 @@ async def on_done_photos(m: Message) -> None:
     await m.answer(report, reply_markup=main_kb())
 
 
-@rt.message(F.text == BTN_CANCEL)
+@rt.message(F.text.in_(BTN_CANCEL_ALIASES))
 async def on_cancel(m: Message) -> None:
     if await deny_if_not_allowed(m):
         return
     uid = m.from_user.id
     ws = get_open_session(DB_PATH, uid)
     if not ws:
-        return await m.answer("Bekor qilinadigan sessiya yo'q.", reply_markup=main_kb())
+        return await m.answer("Нет смены для отмены.", reply_markup=main_kb())
     if ws.status in ("awaiting_qty", "awaiting_photos"):
         cancel_open(DB_PATH, uid)
         push_session_end_background(tg_id=uid)
-        return await m.answer("❌ Sessiya bekor qilindi.", reply_markup=main_kb())
-    await m.answer("Faqat miqdor/rasm bosqichida bekor qilish mumkin.", reply_markup=kb_for_session(ws))
+        return await m.answer("❌ Смена отменена.", reply_markup=main_kb())
+    await m.answer("Отмена возможна только на этапе количества/фото.", reply_markup=kb_for_session(ws))
 
 
-@rt.message(F.text == BTN_TODAY)
+@rt.message(F.text.in_(BTN_TODAY_ALIASES))
 async def on_today(m: Message) -> None:
     if await deny_if_not_allowed(m):
         return
     uid = m.from_user.id
     n, poz, sec, pts = today_stats(DB_PATH, uid)
     open_ws = get_open_session(DB_PATH, uid)
-    extra = f"\n\n⚠️ Ochiq sessiya: {open_ws.status}" if open_ws else ""
+    extra = f"\n\n⚠️ Открытая смена: {open_ws.status}" if open_ws else ""
     await m.answer(
-        f"📊 <b>Bugun — {user_display_name(uid)}</b>\n"
-        f"Sessiyalar: <b>{n}</b>\n"
-        f"Pozitsiya: <b>{poz}</b>\n"
-        f"Ish vaqti: <b>{fmt_clock(sec)}</b>\n"
-        f"Ball: <b>{pts}</b>{extra}",
+        f"📊 <b>Сегодня — {user_display_name(uid)}</b>\n"
+        f"Смены: <b>{n}</b>\n"
+        f"Позиции: <b>{poz}</b>\n"
+        f"Рабочее время: <b>{fmt_clock(sec)}</b>\n"
+        f"Баллы: <b>{pts}</b>{extra}",
         reply_markup=kb_for_session(open_ws) if open_ws else main_kb(),
     )
 
@@ -410,17 +418,17 @@ async def on_quantity(m: Message) -> None:
 
     poz = int((m.text or "0").strip())
     if poz <= 0 or poz > 9999:
-        return await m.answer("⚠️ 1 dan 9999 gacha raqam kiriting.", reply_markup=qty_kb())
+        return await m.answer("⚠️ Введите число от 1 до 9999.", reply_markup=qty_kb())
 
     ws = set_poz_await_photos(DB_PATH, uid, poz)
     if not ws:
-        return await m.answer("⚠️ Sessiya topilmadi.", reply_markup=main_kb())
+        return await m.answer("⚠️ Смена не найдена.", reply_markup=main_kb())
 
     await m.answer(
-        f"✅ Pozitsiya: <b>{poz}</b>\n\n"
-        "📷 Endi markirovka qilingan tovarlar <b>rasmini</b> yuboring.\n"
-        "Rasm soni cheksiz — istalgancha yuboring.\n"
-        f"Hammasi tugagach <b>{BTN_DONE}</b> bosing.",
+        f"✅ Позиции: <b>{poz}</b>\n\n"
+        "📷 Теперь отправьте <b>фото</b> промаркированных товаров.\n"
+        "Число фото не ограничено — отправляйте сколько нужно.\n"
+        f"Когда всё готово, нажмите <b>{BTN_DONE}</b>.",
         reply_markup=photo_kb(),
     )
 
@@ -442,17 +450,17 @@ async def on_photo(m: Message) -> None:
     if GROUP_ID:
         try:
             cap = (
-                f"📷 Markirovka rasm\n"
-                f"{user_display_name(uid)} · sessiya #{ws.id}\n"
-                f"Poz: {ws.poz} · rasm #{ws.photo_count}"
+                f"📷 Фото маркировки\n"
+                f"{user_display_name(uid)} · смена #{ws.id}\n"
+                f"поз. {ws.poz} · фото #{ws.photo_count}"
             )
             await bot.send_photo(GROUP_ID, photo.file_id, caption=cap)
         except Exception as e:
             log.warning("Group photo forward: %s", e)
 
     await m.answer(
-        f"📷 Rasm qabul qilindi (<b>{ws.photo_count}</b> ta).\n"
-        f"Yana rasm yuboring yoki <b>{BTN_DONE}</b> bosing.",
+        f"📷 Фото принято (<b>{ws.photo_count}</b>).\n"
+        f"Отправьте ещё фото или нажмите <b>{BTN_DONE}</b>.",
         reply_markup=photo_kb(),
     )
 
@@ -464,7 +472,7 @@ async def cmd_whoami(m: Message) -> None:
     uid = m.from_user.id
     await m.answer(
         f"ID: <code>{uid}</code>\n"
-        f"Ism: <b>{user_display_name(uid)}</b>\n"
+        f"Имя: <b>{user_display_name(uid)}</b>\n"
         f"Bot: {'✅' if can_use_bot(uid) else '❌'}",
         reply_markup=main_kb() if can_use_bot(uid) else ReplyKeyboardRemove(),
     )
@@ -476,7 +484,7 @@ async def cmd_sync(m: Message) -> None:
         return
     if not hub_configured():
         return await m.answer(
-            f"❌ Hub sozlanmagan.\n{hub_status_line()}",
+            f"❌ Хаб не настроен.\n{hub_status_line()}",
             reply_markup=main_kb(),
         )
     args = (m.text or "").strip().split()[1:]
@@ -496,8 +504,8 @@ async def cmd_sync(m: Message) -> None:
             fail_n += 1
     await m.answer(
         f"📅 {day}\n"
-        f"✅ Hub sync: {ok_n} muvaffaqiyat, {skip_n} sessiyasiz, {fail_n} xato.\n"
-        f"Keyin yordamchi botda: /synccategories {day}",
+        f"✅ Синхронизация хаба: {ok_n} успешно, {skip_n} без смен, {fail_n} ошибок.\n"
+        f"Далее в боте-помощнике: /synccategories {day}",
         reply_markup=main_kb(),
     )
 
@@ -510,16 +518,16 @@ async def on_private_fallback(m: Message) -> None:
     ws = get_open_session(DB_PATH, m.from_user.id)
     if ws and ws.status == "awaiting_photos":
         return await m.answer(
-            "📷 Faqat rasm yuboring (foto).\n"
-            f"Tugatish: <b>{BTN_DONE}</b>",
+            "📷 Отправьте только фото.\n"
+            f"Завершить: <b>{BTN_DONE}</b>",
             reply_markup=photo_kb(),
         )
     if ws and ws.status == "awaiting_qty":
         return await m.answer(
-            "🔢 Pozitsiya sonini raqam bilan yuboring.",
+            "🔢 Отправьте число позиций цифрами.",
             reply_markup=qty_kb(),
         )
-    await m.answer("Tugmalardan foydalaning 👇", reply_markup=kb_for_session(ws) if ws else main_kb())
+    await m.answer("Используйте кнопки 👇", reply_markup=kb_for_session(ws) if ws else main_kb())
 
 
 async def startup_hub_backfill() -> None:
