@@ -114,10 +114,8 @@ def finish_report(
     t1 = fmt_hm(ended_at) if ended_at else t0
 
     ball_line = f"🏆 Markirovka: <b>{points}</b> ball"
-    if points == poz and poz > 0:
-        ball_line += "  <i>(1 poz = 1 ball)</i>"
-    elif points < poz:
-        ball_line += "  <i>(20 poz = 1 ball)</i>"
+    if poz > 0:
+        ball_line += "  <i>(5 poz = 1 ball)</i>"
 
     lines = [
         banner,
