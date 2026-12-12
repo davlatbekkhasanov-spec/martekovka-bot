@@ -11,6 +11,7 @@ import os
 
 TZ = ZoneInfo(os.getenv("TZ", "Asia/Tashkent"))
 NORM_SEC_PER_POZ = 20
+POZ_PER_POINT = 5
 
 
 @dataclass
@@ -252,10 +253,12 @@ def live_work_seconds(ws: Session) -> int:
 
 
 def calc_points(poz: int, work_sec: int) -> int:
-    """1 poz = 1 ball (vaqt reytingga kirmaydi)."""
+    """Har 5 ta markirovka = 1 ball (vaqt reytingga kirmaydi)."""
     del work_sec
     poz = int(poz or 0)
-    return poz if poz > 0 else 0
+    if poz <= 0:
+        return 0
+    return poz // POZ_PER_POINT
 
 
 def today_stats(db_path: str, tg_id: int) -> tuple[int, int, int, int]:

@@ -25,4 +25,4 @@ Volume: mount path `/data`
 
 - `bot_key`: `martekovka`
 - Summary: `Markirovka: poz N, ish HH:MM:SS, norm 20s`
-- Ball: 1 poz = 1 ball (Фасовка)
+- Ball: 5 poz = 1 ball (Маркеровка)
