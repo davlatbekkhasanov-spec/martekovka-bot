@@ -252,15 +252,10 @@ def live_work_seconds(ws: Session) -> int:
 
 
 def calc_points(poz: int, work_sec: int) -> int:
-    """Norm: 20 sek/poz. Vaqt ichida — 1 poz = 1 ball; ortiqcha — 20 poz = 1 ball."""
+    """1 poz = 1 ball (vaqt reytingga kirmaydi)."""
+    del work_sec
     poz = int(poz or 0)
-    work_sec = int(work_sec or 0)
-    if poz <= 0:
-        return 0
-    norm_total = poz * NORM_SEC_PER_POZ
-    if work_sec <= norm_total:
-        return poz
-    return poz // 20
+    return poz if poz > 0 else 0
 
 
 def today_stats(db_path: str, tg_id: int) -> tuple[int, int, int, int]:
